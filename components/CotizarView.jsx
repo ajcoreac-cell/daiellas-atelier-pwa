@@ -3,7 +3,7 @@
 import React, { useState, useMemo } from 'react';
 import { supabase } from '@/lib/supabaseClient';
 import { PROCESOS_COSTURA } from '@/lib/constants';
-import { Plus, Trash2, Save, Loader2, X, Scissors } from 'lucide-react';
+import { Plus, Trash2, Save, Loader2, X, Scissors, Wrench, UserCheck } from 'lucide-react';
 
 const CATEGORIAS_INSUMOS = [
   'Telas y fibras',
@@ -12,7 +12,13 @@ const CATEGORIAS_INSUMOS = [
   'Abalorios',
 ];
 
+const redondearMultiplo10 = (valor) => Math.ceil((Number(valor) || 0) / 10) * 10;
+
 export default function CotizarView({ clientes, insumos, recargar }) {
+  // Tipo de cotización: 'encargo' (cliente + entrega) | 'servicio' (tarifa fija oculta de la web)
+  const [tipoCotizacion, setTipoCotizacion] = useState('encargo');
+  const esServicio = tipoCotizacion === 'servicio';
+
   // Datos generales del pedido
   const [cliente, setCliente] = useState('');
   const [fechaEntrega, setFechaEntrega] = useState('');
@@ -59,7 +65,6 @@ export default function CotizarView({ clientes, insumos, recargar }) {
     [insumos]
   );
 
-  // Materiales de la prenda actual también mostrados en orden alfabético
   const materialesPrendaOrdenados = useMemo(
     () =>
       [...materialesPrenda].sort((a, b) =>
@@ -152,7 +157,11 @@ export default function CotizarView({ clientes, insumos, recargar }) {
   const agregarPrendaACotizacion = () => {
     const nombre = nombrePrenda.trim();
     if (!nombre) {
-      alert('Escribe el nombre de la prenda o pieza.');
+      alert(
+        esServicio
+          ? 'Escribe el nombre del servicio.'
+          : 'Escribe el nombre de la prenda o pieza.'
+      );
       return;
     }
     const manoObraPrenda = PROCESOS_COSTURA.map((p) => {
@@ -167,7 +176,7 @@ export default function CotizarView({ clientes, insumos, recargar }) {
     }).filter((m) => m.horas > 0);
 
     if (materialesPrenda.length === 0 && manoObraPrenda.length === 0) {
-      alert('Agrega al menos un material o una etapa de mano de obra a la prenda.');
+      alert('Agrega al menos un material o una etapa de mano de obra.');
       return;
     }
 
@@ -194,7 +203,6 @@ export default function CotizarView({ clientes, insumos, recargar }) {
     setPrendas(prendas.filter((_, i) => i !== idx));
   };
 
-  // Corregir horas de una etapa de mano de obra dentro de una prenda ya agregada
   const actualizarHorasPrenda = (prendaIdx, idProceso, nuevasHoras) => {
     const h = nuevasHoras === '' ? 0 : Math.max(0, parseFloat(nuevasHoras) || 0);
     setPrendas((prev) =>
@@ -211,7 +219,6 @@ export default function CotizarView({ clientes, insumos, recargar }) {
     );
   };
 
-  // Eliminar una etapa individual de mano de obra dentro de una prenda ya agregada
   const quitarEtapaMOPrenda = (prendaIdx, idProceso) => {
     setPrendas((prev) =>
       prev.map((p, i) => {
@@ -223,7 +230,6 @@ export default function CotizarView({ clientes, insumos, recargar }) {
     );
   };
 
-  // Eliminar TODA la mano de obra de una prenda ya agregada (sin borrar sus materiales)
   const eliminarSoloManoObraPrenda = (prendaIdx) => {
     setPrendas((prev) =>
       prev.map((p, i) =>
@@ -232,15 +238,16 @@ export default function CotizarView({ clientes, insumos, recargar }) {
     );
   };
 
-  // Totales globales de la cotización
+  // Totales globales
   const totalMateriales = prendas.reduce((a, p) => a + p.totalMat, 0);
   const totalMOBase = prendas.reduce((a, p) => a + p.totalMO, 0);
   const margenNum = parseFloat(margenMO) || 0;
   const gananciaLocal = totalMOBase * (margenNum / 100);
-  const envioNum = parseFloat(envio) || 0;
-  const totalVenta = totalMateriales + totalMOBase + gananciaLocal + envioNum;
-  const anticipoNum = Math.max(0, parseFloat(anticipo) || 0);
-  const saldoPendiente = Math.max(0, totalVenta - anticipoNum);
+  const envioNum = esServicio ? 0 : parseFloat(envio) || 0;
+  const totalCalculado = totalMateriales + totalMOBase + gananciaLocal + envioNum;
+  const totalServicioRedondeado = redondearMultiplo10(totalCalculado);
+  const anticipoNum = esServicio ? 0 : Math.max(0, parseFloat(anticipo) || 0);
+  const saldoPendiente = Math.max(0, totalCalculado - anticipoNum);
 
   const generarCodigoCot = () => {
     const d = new Date();
@@ -252,16 +259,59 @@ export default function CotizarView({ clientes, insumos, recargar }) {
 
   const guardarCotizacionFinal = async (e) => {
     e.preventDefault();
+
+    if (prendas.length === 0) {
+      alert('Agrega al menos una prenda o servicio antes de guardar.');
+      return;
+    }
+
+    // MODO SERVICIO: guarda directo en productos_venta (oculto en la web cliente)
+    if (esServicio) {
+      const nombreServ = prendas[0].nombre;
+      const costoBase = totalMateriales + totalMOBase;
+      const idServicio = `SRV-${Math.floor(1000 + Math.random() * 9000)}`;
+
+      setGuardando(true);
+      try {
+        const { error } = await supabase.from('productos_venta').insert([
+          {
+            id: idServicio,
+            nombre: nombreServ,
+            categoria: 'Servicio',
+            precio_venta: totalServicioRedondeado,
+            costo_total: costoBase,
+            stock: 999,
+            visible_tienda: false,
+          },
+        ]);
+        if (error) throw error;
+
+        alert(
+          `Servicio "${nombreServ}" guardado correctamente en tarifa fija.\n\nPrecio calculado: C$ ${totalCalculado.toFixed(
+            2
+          )}\nTarifa guardada (múltiplo de 10): C$ ${totalServicioRedondeado.toFixed(2)}\n\nYa puedes usarlo y editarlo en la pestaña Ventas.`
+        );
+        setPrendas([]);
+        setNombrePrenda('');
+        setMaterialesPrenda([]);
+        setHorasMO({});
+        setMargenMO(50);
+        recargar();
+      } catch (err) {
+        alert('Error al guardar el servicio: ' + err.message);
+      } finally {
+        setGuardando(false);
+      }
+      return;
+    }
+
+    // MODO ENCARGO: validación normal de cliente y fecha de entrega
     if (!cliente.trim()) {
       alert('Selecciona o escribe el nombre del cliente.');
       return;
     }
     if (!fechaEntrega) {
       alert('Selecciona la fecha de entrega del pedido.');
-      return;
-    }
-    if (prendas.length === 0) {
-      alert('Agrega al menos una prenda a la cotización antes de guardar.');
       return;
     }
 
@@ -283,7 +333,7 @@ export default function CotizarView({ clientes, insumos, recargar }) {
           margen_mo_porc: margenNum,
           ganancia_local: gananciaLocal,
           envio: envioNum,
-          total_venta: totalVenta,
+          total_venta: totalCalculado,
           anticipo: anticipoNum,
           saldo_pendiente: saldoPendiente,
           estado: estadoInicial,
@@ -356,40 +406,86 @@ export default function CotizarView({ clientes, insumos, recargar }) {
 
   return (
     <div className="space-y-6">
-      <h2 className="text-2xl font-serif font-bold">Nueva Cotización</h2>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <h2 className="text-2xl font-serif font-bold">
+          {esServicio ? 'Nuevo Servicio (Tarifa Fija)' : 'Nueva Cotización'}
+        </h2>
+
+        {/* Selector Encargo vs Servicio */}
+        <div className="inline-flex bg-stone-100 p-1 rounded-xl border border-stone-200 self-start">
+          <button
+            type="button"
+            onClick={() => setTipoCotizacion('encargo')}
+            className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition ${
+              !esServicio
+                ? 'bg-stone-900 text-white shadow-sm'
+                : 'text-stone-600 hover:text-stone-900'
+            }`}
+          >
+            <UserCheck className="w-3.5 h-3.5" /> Encargo de Cliente
+          </button>
+          <button
+            type="button"
+            onClick={() => setTipoCotizacion('servicio')}
+            className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition ${
+              esServicio
+                ? 'bg-sky-700 text-white shadow-sm'
+                : 'text-stone-600 hover:text-stone-900'
+            }`}
+          >
+            <Wrench className="w-3.5 h-3.5" /> Servicio (Tarifa Fija)
+          </button>
+        </div>
+      </div>
+
+      {esServicio && (
+        <div className="bg-sky-50 border border-sky-200 text-sky-900 rounded-2xl p-3.5 text-xs">
+          <strong>Modo Servicio:</strong> No pide cliente ni fecha de entrega. El precio final se
+          redondeará automáticamente al múltiplo de 10 superior y se guardará oculto de la web
+          cliente para usarlo en la pestaña <strong>Ventas</strong>.
+        </div>
+      )}
 
       {/* Datos generales */}
-      <div className="bg-white p-5 rounded-2xl border border-stone-200 grid grid-cols-1 md:grid-cols-4 gap-3">
-        <div>
-          <label className="block text-xs font-semibold text-stone-600 mb-1">
-            Cliente
-          </label>
-          <input
-            list="lista-clientes-cot"
-            placeholder="Seleccionar o escribir cliente..."
-            value={cliente}
-            onChange={(e) => setCliente(e.target.value)}
-            className="w-full px-3 py-2 border border-stone-300 rounded-xl text-sm"
-          />
-          <datalist id="lista-clientes-cot">
-            {clientesOrdenados.map((c) => (
-              <option key={c.id} value={c.nombre} />
-            ))}
-          </datalist>
-        </div>
+      <div
+        className={`bg-white p-5 rounded-2xl border border-stone-200 grid grid-cols-1 gap-3 ${
+          esServicio ? 'md:grid-cols-2' : 'md:grid-cols-4'
+        }`}
+      >
+        {!esServicio && (
+          <>
+            <div>
+              <label className="block text-xs font-semibold text-stone-600 mb-1">
+                Cliente
+              </label>
+              <input
+                list="lista-clientes-cot"
+                placeholder="Seleccionar o escribir cliente..."
+                value={cliente}
+                onChange={(e) => setCliente(e.target.value)}
+                className="w-full px-3 py-2 border border-stone-300 rounded-xl text-sm"
+              />
+              <datalist id="lista-clientes-cot">
+                {clientesOrdenados.map((c) => (
+                  <option key={c.id} value={c.nombre} />
+                ))}
+              </datalist>
+            </div>
 
-        <div>
-          <label className="block text-xs font-semibold text-stone-600 mb-1">
-            Fecha de Entrega
-          </label>
-          <input
-            type="date"
-            required
-            value={fechaEntrega}
-            onChange={(e) => setFechaEntrega(e.target.value)}
-            className="w-full px-3 py-2 border border-stone-300 rounded-xl text-sm font-medium"
-          />
-        </div>
+            <div>
+              <label className="block text-xs font-semibold text-stone-600 mb-1">
+                Fecha de Entrega
+              </label>
+              <input
+                type="date"
+                required
+                value={fechaEntrega}
+                onChange={(e) => setFechaEntrega(e.target.value)}
+                className="w-full px-3 py-2 border border-stone-300 rounded-xl text-sm font-medium"
+              />
+            </div>
+          </>
+        )}
 
         <div>
           <label className="block text-xs font-semibold text-stone-600 mb-1">
@@ -405,35 +501,41 @@ export default function CotizarView({ clientes, insumos, recargar }) {
           />
         </div>
 
-        <div>
-          <label className="block text-xs font-semibold text-stone-600 mb-1">
-            Costo de Envío (C$)
-          </label>
-          <input
-            type="number"
-            min="0"
-            step="0.01"
-            value={envio}
-            onChange={(e) => setEnvio(e.target.value)}
-            className="w-full px-3 py-2 border border-stone-300 rounded-xl text-sm"
-          />
-        </div>
+        {!esServicio && (
+          <div>
+            <label className="block text-xs font-semibold text-stone-600 mb-1">
+              Costo de Envío (C$)
+            </label>
+            <input
+              type="number"
+              min="0"
+              step="0.01"
+              value={envio}
+              onChange={(e) => setEnvio(e.target.value)}
+              className="w-full px-3 py-2 border border-stone-300 rounded-xl text-sm"
+            />
+          </div>
+        )}
       </div>
 
-      {/* Armador de prenda */}
+      {/* Armador de prenda / servicio */}
       <div className="bg-white p-5 rounded-2xl border border-stone-200 space-y-4">
         <h3 className="font-serif font-bold text-lg text-stone-900">
-          Agregar Prenda / Pieza
+          {esServicio ? 'Detalles del Servicio' : 'Agregar Prenda / Pieza'}
         </h3>
 
         <input
-          placeholder="Nombre de la prenda (ej. Vestido de fiesta, Blazer, Pantalón)"
+          placeholder={
+            esServicio
+              ? 'Nombre del servicio (ej. Camisa escolar, Colocación de insignias)'
+              : 'Nombre de la prenda (ej. Vestido de fiesta, Blazer, Pantalón)'
+          }
           value={nombrePrenda}
           onChange={(e) => setNombrePrenda(e.target.value)}
           className="w-full px-3 py-2 border border-stone-300 rounded-xl text-sm"
         />
 
-        {/* Materiales de la prenda */}
+        {/* Materiales */}
         <div className="space-y-2.5 border-t border-stone-100 pt-3">
           <div className="flex items-center justify-between gap-2">
             <p className="text-xs font-bold uppercase text-stone-500">Materiales (A–Z)</p>
@@ -523,7 +625,7 @@ export default function CotizarView({ clientes, insumos, recargar }) {
           )}
         </div>
 
-        {/* Mano de obra de la prenda */}
+        {/* Mano de obra */}
         <div className="space-y-2.5 border-t border-stone-100 pt-3">
           <div className="flex items-center justify-between gap-2">
             <p className="text-xs font-bold uppercase text-stone-500">
@@ -568,19 +670,29 @@ export default function CotizarView({ clientes, insumos, recargar }) {
           onClick={agregarPrendaACotizacion}
           className="w-full bg-stone-900 hover:bg-stone-800 text-white rounded-xl py-2.5 text-sm font-semibold flex items-center justify-center gap-1.5"
         >
-          <Plus className="w-4 h-4" /> Añadir esta prenda a la cotización
+          <Plus className="w-4 h-4" />
+          {esServicio ? 'Calcular y añadir este servicio' : 'Añadir esta prenda a la cotización'}
         </button>
       </div>
 
-      {/* Prendas agregadas y resumen final */}
+      {/* Resumen final */}
       {prendas.length > 0 && (
         <form
           onSubmit={guardarCotizacionFinal}
-          className="bg-white p-5 rounded-2xl border-2 border-emerald-700/30 space-y-4"
+          className={`bg-white p-5 rounded-2xl border-2 space-y-4 ${
+            esServicio ? 'border-sky-600/40' : 'border-emerald-700/30'
+          }`}
         >
-          <h3 className="font-serif font-bold text-lg text-emerald-900">
-            Resumen de la Cotización ({prendas.length}{' '}
-            {prendas.length === 1 ? 'prenda' : 'prendas'})
+          <h3
+            className={`font-serif font-bold text-lg ${
+              esServicio ? 'text-sky-900' : 'text-emerald-900'
+            }`}
+          >
+            {esServicio
+              ? 'Resumen del Servicio a Guardar'
+              : `Resumen de la Cotización (${prendas.length} ${
+                  prendas.length === 1 ? 'prenda' : 'prendas'
+                })`}
           </h3>
 
           <div className="space-y-3">
@@ -603,7 +715,7 @@ export default function CotizarView({ clientes, insumos, recargar }) {
                         type="button"
                         onClick={() => eliminarSoloManoObraPrenda(idx)}
                         className="text-xs font-medium text-red-600 hover:bg-red-50 px-2 py-1 rounded-lg border border-red-200 flex items-center gap-1"
-                        title="Eliminar solo la mano de obra de esta prenda"
+                        title="Eliminar solo la mano de obra"
                       >
                         <Scissors className="w-3 h-3" /> Quitar MO
                       </button>
@@ -612,14 +724,13 @@ export default function CotizarView({ clientes, insumos, recargar }) {
                       type="button"
                       onClick={() => quitarPrenda(idx)}
                       className="text-stone-400 hover:text-red-600 p-1"
-                      title="Eliminar prenda completa"
+                      title="Eliminar"
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
                   </div>
                 </div>
 
-                {/* Desglose editable de mano de obra de esta prenda */}
                 {p.manoObra.length > 0 && (
                   <div className="bg-white border border-stone-200 rounded-lg p-2.5 space-y-1.5">
                     <p className="text-[11px] font-bold uppercase text-stone-400">
@@ -679,50 +790,70 @@ export default function CotizarView({ clientes, insumos, recargar }) {
               <p className="font-bold text-emerald-700">C$ {gananciaLocal.toFixed(2)}</p>
             </div>
             <div>
-              <p className="text-xs text-stone-500">Total Venta (con envío)</p>
-              <p className="text-lg font-bold text-stone-900">
-                C$ {totalVenta.toFixed(2)}
+              <p className="text-xs text-stone-500">
+                {esServicio ? 'Tarifa Fija (redondeada)' : 'Total Venta (con envío)'}
               </p>
+              <p className={`text-lg font-bold ${esServicio ? 'text-sky-700' : 'text-stone-900'}`}>
+                C${' '}
+                {(esServicio ? totalServicioRedondeado : totalCalculado).toFixed(2)}
+              </p>
+              {esServicio && totalCalculado !== totalServicioRedondeado && (
+                <p className="text-[11px] text-stone-400">
+                  Exacto: C$ {totalCalculado.toFixed(2)}
+                </p>
+              )}
             </div>
           </div>
 
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pt-2 border-t border-stone-200">
-            <div className="w-full md:w-56">
-              <label className="block text-xs font-semibold text-stone-600 mb-1">
-                Anticipo inicial (C$)
-              </label>
-              <input
-                type="number"
-                min="0"
-                step="0.01"
-                value={anticipo}
-                onChange={(e) => setAnticipo(e.target.value)}
-                className="w-full px-3 py-2 border border-stone-300 rounded-xl text-sm font-semibold"
-              />
-            </div>
+            {!esServicio ? (
+              <>
+                <div className="w-full md:w-56">
+                  <label className="block text-xs font-semibold text-stone-600 mb-1">
+                    Anticipo inicial (C$)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={anticipo}
+                    onChange={(e) => setAnticipo(e.target.value)}
+                    className="w-full px-3 py-2 border border-stone-300 rounded-xl text-sm font-semibold"
+                  />
+                </div>
 
-            <div className="text-right">
-              <p className="text-xs text-stone-500">Saldo Pendiente</p>
-              <p
-                className={`text-xl font-bold ${
-                  saldoPendiente > 0 ? 'text-red-600' : 'text-emerald-700'
-                }`}
-              >
-                C$ {saldoPendiente.toFixed(2)}
+                <div className="text-right">
+                  <p className="text-xs text-stone-500">Saldo Pendiente</p>
+                  <p
+                    className={`text-xl font-bold ${
+                      saldoPendiente > 0 ? 'text-red-600' : 'text-emerald-700'
+                    }`}
+                  >
+                    C$ {saldoPendiente.toFixed(2)}
+                  </p>
+                </div>
+              </>
+            ) : (
+              <p className="text-xs text-stone-500">
+                Se guardará como servicio reutilizable (no visible en la web cliente).
               </p>
-            </div>
+            )}
 
             <button
               type="submit"
               disabled={guardando}
-              className="bg-emerald-700 hover:bg-emerald-600 text-white px-6 py-2.5 rounded-xl text-sm font-semibold flex items-center justify-center gap-2 disabled:opacity-60"
+              className={`${
+                esServicio
+                  ? 'bg-sky-700 hover:bg-sky-600'
+                  : 'bg-emerald-700 hover:bg-emerald-600'
+              } text-white px-6 py-2.5 rounded-xl text-sm font-semibold flex items-center justify-center gap-2 disabled:opacity-60`}
             >
               {guardando ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
               ) : (
                 <Save className="w-4 h-4" />
               )}
-              Guardar Cotización
+              {esServicio ? 'Guardar Servicio Fijo' : 'Guardar Cotización'}
             </button>
           </div>
         </form>
