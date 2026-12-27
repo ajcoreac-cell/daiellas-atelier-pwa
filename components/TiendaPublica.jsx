@@ -2,7 +2,6 @@
 
 import React, { useState, useMemo } from 'react';
 import Link from 'next/link';
-import { supabase } from '@/lib/supabaseClient';
 import { X, MessageCircle, Search, Lock } from 'lucide-react';
 import { useContenido } from '@/lib/useContenido';
 import BloquesDinamicos from './BloquesDinamicos';
@@ -14,7 +13,15 @@ export default function TiendaPublica({ productos = [], categorias = [], onAbrir
 
   const whatsappNumero = (contenido?.whatsapp_numero || '50500000000').replace(/\D/g, '');
   const nombreTienda = contenido?.tienda_nombre || 'DAIELLAS';
-  const subtituloTienda = contenido?.tienda_subtitulo || 'Atelier & Boutique';
+  const subtituloTienda = contenido?.tienda_subtitulo || 'ATELIER & BOUTIQUE';
+
+  // Textos del encabezado principal (editables desde Supabase o con los valores por defecto)
+  const heroEtiqueta = contenido?.hero_etiqueta || 'COLECCIÓN DISPONIBLE';
+  const heroTitulo =
+    contenido?.hero_titulo || 'Piezas atemporales y accesorios seleccionados';
+  const heroDescripcion =
+    contenido?.hero_descripcion ||
+    'Explora nuestras prendas y accesorios disponibles para entrega inmediata. Toca una pieza para ver sus detalles o realizar tu pedido por WhatsApp.';
 
   const productosVisibles = useMemo(() => {
     const q = busqueda.trim().toLowerCase();
@@ -26,6 +33,7 @@ export default function TiendaPublica({ productos = [], categorias = [], onAbrir
         !q ||
         (p.nombre || '').toLowerCase().includes(q) ||
         (p.categoria || '').toLowerCase().includes(q) ||
+        (p.color || '').toLowerCase().includes(q) ||
         (p.descripcion || '').toLowerCase().includes(q);
       return coincideCat && coincideBusq;
     });
@@ -67,59 +75,58 @@ export default function TiendaPublica({ productos = [], categorias = [], onAbrir
         </div>
       </header>
 
-      {/* Bloques dinámicos administrables */}
-      <BloquesDinamicos contenido={contenido} />
+      {/* Sección Hero centrada (como tu diseño anterior) */}
+      <section className="max-w-3xl mx-auto px-4 pt-12 pb-6 text-center space-y-4">
+        <p className="text-[11px] uppercase tracking-[0.22em] font-semibold text-[#9A7B56]">
+          {heroEtiqueta}
+        </p>
 
-      {/* Catálogo de productos */}
-      <main id="catalogo" className="max-w-6xl w-full mx-auto px-4 py-10 flex-1 space-y-6">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div>
-            <h2 className="text-2xl font-serif font-bold text-stone-900">
-              {contenido?.catalogo_titulo || 'Catálogo'}
-            </h2>
-            <p className="text-xs text-stone-500">
-              {productosVisibles.length} artículo{productosVisibles.length === 1 ? '' : 's'} disponible{productosVisibles.length === 1 ? '' : 's'}
-            </p>
-          </div>
+        <h2 className="font-serif text-3xl sm:text-5xl font-bold text-stone-900 leading-tight">
+          {heroTitulo}
+        </h2>
 
-          <div className="relative w-full md:w-72">
-            <Search className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              placeholder="Buscar prenda o categoría..."
-              value={busqueda}
-              onChange={(e) => setBusqueda(e.target.value)}
-              className="w-full pl-9 pr-8 py-2 bg-white border border-stone-200 rounded-full text-sm focus:outline-none focus:ring-2 focus:ring-stone-800"
-            />
-            {busqueda && (
-              <button
-                onClick={() => setBusqueda('')}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-700"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            )}
-          </div>
+        <p className="text-sm sm:text-base text-stone-500 max-w-xl mx-auto leading-relaxed">
+          {heroDescripcion}
+        </p>
+
+        {/* Buscador centrado */}
+        <div className="relative max-w-md mx-auto pt-3">
+          <Search className="w-4 h-4 text-stone-400 absolute left-4 top-1/2 -translate-y-1/2 mt-1.5" />
+          <input
+            type="text"
+            placeholder="Buscar prenda, accesorio o color..."
+            value={busqueda}
+            onChange={(e) => setBusqueda(e.target.value)}
+            className="w-full pl-10 pr-9 py-2.5 bg-white border border-stone-200 rounded-full text-sm text-center focus:outline-none focus:ring-2 focus:ring-stone-800 shadow-sm"
+          />
+          {busqueda && (
+            <button
+              onClick={() => setBusqueda('')}
+              className="absolute right-3.5 top-1/2 -translate-y-1/2 mt-1.5 text-stone-400 hover:text-stone-700"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
         </div>
 
-        {/* Filtros de categoría */}
+        {/* Filtros de categoría centrados */}
         {categorias.length > 0 && (
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
             <button
               onClick={() => setCategoriaActiva('Todas')}
-              className={`px-4 py-1.5 rounded-full text-xs font-semibold border transition ${
+              className={`px-4 py-1.5 rounded-full text-[11px] uppercase tracking-wider font-semibold border transition ${
                 categoriaActiva === 'Todas'
                   ? 'bg-stone-900 text-white border-stone-900'
                   : 'bg-white text-stone-600 border-stone-200 hover:border-stone-400'
               }`}
             >
-              Todas
+              Todo
             </button>
             {categorias.map((c) => (
               <button
                 key={c.id}
                 onClick={() => setCategoriaActiva(c.nombre)}
-                className={`px-4 py-1.5 rounded-full text-xs font-semibold border transition ${
+                className={`px-4 py-1.5 rounded-full text-[11px] uppercase tracking-wider font-semibold border transition ${
                   categoriaActiva === c.nombre
                     ? 'bg-stone-900 text-white border-stone-900'
                     : 'bg-white text-stone-600 border-stone-200 hover:border-stone-400'
@@ -130,8 +137,10 @@ export default function TiendaPublica({ productos = [], categorias = [], onAbrir
             ))}
           </div>
         )}
+      </section>
 
-        {/* Cuadrícula de productos con enlace individual */}
+      {/* Catálogo de productos con enlace individual */}
+      <main id="catalogo" className="max-w-6xl w-full mx-auto px-4 pb-12 pt-4 flex-1">
         {productosVisibles.length > 0 ? (
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-6">
             {productosVisibles.map((p) => (
@@ -184,11 +193,19 @@ export default function TiendaPublica({ productos = [], categorias = [], onAbrir
             ))}
           </div>
         ) : (
-          <div className="bg-white border border-stone-200 rounded-2xl p-10 text-center text-sm text-stone-500">
-            No se encontraron artículos con ese filtro.
+          <div className="bg-white border border-stone-200 rounded-2xl p-10 text-center space-y-1">
+            <p className="text-sm font-medium text-stone-800">
+              No hay piezas disponibles en esta categoría
+            </p>
+            <p className="text-xs text-stone-500">
+              Prueba seleccionando &ldquo;Todo&rdquo; o contáctanos para un diseño a medida.
+            </p>
           </div>
         )}
       </main>
+
+      {/* Bloques dinámicos administrables */}
+      <BloquesDinamicos contenido={contenido} />
 
       {/* Botón flotante de WhatsApp */}
       <a
