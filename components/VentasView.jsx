@@ -2,7 +2,16 @@
 
 import React, { useState, useMemo } from 'react';
 import { supabase } from '@/lib/supabaseClient';
-import { Loader2, Trash2, ShoppingBag, Scissors, Wrench } from 'lucide-react';
+import {
+  Loader2,
+  Trash2,
+  ShoppingBag,
+  Scissors,
+  Wrench,
+  Pencil,
+  Save,
+  X,
+} from 'lucide-react';
 
 export default function VentasView({
   ventas = [],
@@ -10,29 +19,32 @@ export default function VentasView({
   cotizaciones = [],
   recargar,
 }) {
-  // Modo de registro: 'articulo' (descuenta stock) | 'servicio' (tarifa fija, no descuenta stock)
   const [modoRegistro, setModoRegistro] = useState('articulo');
-
-  // Campos para artículo de tienda
   const [idProd, setIdProd] = useState('');
 
-  // Campos para servicio repetitivo (tarifa fija)
   const [nombreServicio, setNombreServicio] = useState('');
   const [tarifaServicio, setTarifaServicio] = useState('');
+  const [idServicioSel, setIdServicioSel] = useState('');
 
-  // Campos compartidos
   const [cantidad, setCantidad] = useState(1);
   const [cliente, setCliente] = useState('');
   const [guardando, setGuardando] = useState(false);
 
-  // Filtro de la tabla unificada
   const [filtroRubro, setFiltroRubro] = useState('todos');
+
+  // Edición de servicio fijo guardado
+  const [servicioEditando, setServicioEditando] = useState(null);
+  const [guardandoEdicion, setGuardandoEdicion] = useState(false);
 
   const prodSel = productos.find((p) => p.id === idProd);
 
   const serviciosGuardados = useMemo(
     () =>
-      productos.filter((p) => (p.categoria || '').toLowerCase() === 'servicio'),
+      productos
+        .filter((p) => (p.categoria || '').toLowerCase() === 'servicio')
+        .sort((a, b) =>
+          (a.nombre || '').localeCompare(b.nombre || '', 'es', { sensitivity: 'base' })
+        ),
     [productos]
   );
 
@@ -80,7 +92,6 @@ export default function VentasView({
 
       setIdProd('');
     } else {
-      // Registro de servicio de tarifa fija (no descuenta stock)
       const nom = nombreServicio.trim();
       const precioUnit = Number(tarifaServicio) || 0;
       if (!nom || precioUnit <= 0) {
@@ -92,7 +103,7 @@ export default function VentasView({
       setGuardando(true);
       const { error: errS } = await supabase.from('ventas').insert([
         {
-          id_producto: null,
+          id_producto: idServicioSel || null,
           nombre_producto: nom,
           categoria: 'Servicio',
           cantidad: cant,
@@ -110,6 +121,7 @@ export default function VentasView({
         return;
       }
 
+      setIdServicioSel('');
       setNombreServicio('');
       setTarifaServicio('');
     }
@@ -117,6 +129,40 @@ export default function VentasView({
     setCantidad(1);
     setCliente('');
     setGuardando(false);
+    recargar();
+  };
+
+  const guardarEdicionServicio = async (e) => {
+    e.preventDefault();
+    if (!servicioEditando) return;
+    setGuardandoEdicion(true);
+    const { error } = await supabase
+      .from('productos_venta')
+      .update({
+        nombre: servicioEditando.nombre.trim(),
+        precio_venta: Number(servicioEditando.precio_venta) || 0,
+        costo_total: Number(servicioEditando.costo_total) || 0,
+        visible_tienda: false,
+      })
+      .eq('id', servicioEditando.id);
+
+    setGuardandoEdicion(false);
+    if (error) {
+      alert('Error al actualizar el servicio: ' + error.message);
+    } else {
+      setServicioEditando(null);
+      recargar();
+    }
+  };
+
+  const eliminarServicioGuardado = async (srv) => {
+    if (!window.confirm(`¿Eliminar el servicio fijo "${srv.nombre}"?`)) return;
+    await supabase.from('productos_venta').delete().eq('id', srv.id);
+    if (idServicioSel === srv.id) {
+      setIdServicioSel('');
+      setNombreServicio('');
+      setTarifaServicio('');
+    }
     recargar();
   };
 
@@ -128,7 +174,6 @@ export default function VentasView({
     recargar();
   };
 
-  // Unificar ventas de tienda + servicios + prendas a medida cobradas
   const registrosUnificados = useMemo(() => {
     const listaVentas = (ventas || []).map((v) => {
       const esServicio = (v.categoria || '').toLowerCase() === 'servicio';
@@ -183,7 +228,7 @@ export default function VentasView({
       <div>
         <h2 className="text-2xl font-serif font-bold">Ventas e Ingresos</h2>
         <p className="text-xs text-stone-500">
-          Registra artículos de tienda (descuenta stock), servicios de tarifa fija y consulta tus prendas a medida cobradas.
+          Registra artículos de tienda, servicios de tarifa fija (ocultos de la web) y consulta tus prendas a medida cobradas.
         </p>
       </div>
 
@@ -205,7 +250,7 @@ export default function VentasView({
           onClick={() => setModoRegistro('servicio')}
           className={`px-4 py-2 rounded-xl text-xs font-semibold border flex items-center gap-1.5 transition ${
             modoRegistro === 'servicio'
-              ? 'bg-stone-900 text-white border-stone-900'
+              ? 'bg-sky-700 text-white border-sky-700'
               : 'bg-white text-stone-700 border-stone-200 hover:border-stone-400'
           }`}
         >
@@ -241,9 +286,11 @@ export default function VentasView({
         ) : (
           <>
             <select
-              value=""
+              value={idServicioSel}
               onChange={(e) => {
-                const srv = serviciosGuardados.find((s) => s.id === e.target.value);
+                const val = e.target.value;
+                setIdServicioSel(val);
+                const srv = serviciosGuardados.find((s) => s.id === val);
                 if (srv) {
                   setNombreServicio(srv.nombre);
                   setTarifaServicio(String(Number(srv.precio_venta || 0)));
@@ -301,6 +348,67 @@ export default function VentasView({
           {modoRegistro === 'articulo' ? 'Registrar Venta' : 'Registrar Servicio'}
         </button>
       </form>
+
+      {/* Catálogo de Servicios Fijos (editable, oculto de la web cliente) */}
+      {modoRegistro === 'servicio' && (
+        <div className="bg-white border border-sky-200 rounded-2xl p-4 space-y-3">
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-bold text-sky-900">
+              Servicios Guardados (Tarifa fija · Solo uso interno)
+            </h3>
+            <span className="text-[11px] text-stone-500">
+              {serviciosGuardados.length} servicio{serviciosGuardados.length === 1 ? '' : 's'}
+            </span>
+          </div>
+
+          {serviciosGuardados.length > 0 ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              {serviciosGuardados.map((s) => (
+                <div
+                  key={s.id}
+                  className="flex items-center justify-between gap-2 p-3 rounded-xl border border-stone-200 bg-stone-50 text-sm"
+                >
+                  <div className="min-w-0">
+                    <p className="font-semibold text-stone-900 truncate">{s.nombre}</p>
+                    <p className="text-xs font-bold text-sky-700">
+                      C$ {Number(s.precio_venta || 0).toFixed(2)}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setServicioEditando({
+                          id: s.id,
+                          nombre: s.nombre,
+                          precio_venta: s.precio_venta,
+                          costo_total: s.costo_total || 0,
+                        })
+                      }
+                      className="p-1.5 text-stone-600 hover:text-sky-700 hover:bg-sky-50 rounded-lg"
+                      title="Editar servicio"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => eliminarServicioGuardado(s)}
+                      className="p-1.5 text-stone-400 hover:text-red-600 hover:bg-red-50 rounded-lg"
+                      title="Eliminar servicio"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="text-xs text-stone-500">
+              Aún no hay servicios guardados. Créalos desde <strong>Nueva Cotización → Servicio (Tarifa Fija)</strong>.
+            </p>
+          )}
+        </div>
+      )}
 
       {/* Totales */}
       <div className="grid grid-cols-2 gap-4">
@@ -413,6 +521,105 @@ export default function VentasView({
           </tbody>
         </table>
       </div>
+
+      {/* Modal para editar un servicio fijo */}
+      {servicioEditando && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+          <form
+            onSubmit={guardarEdicionServicio}
+            className="bg-white rounded-2xl w-full max-w-md p-5 space-y-3 shadow-xl"
+          >
+            <div className="flex items-center justify-between border-b border-stone-200 pb-2">
+              <h3 className="font-serif font-bold text-lg text-stone-900">
+                Editar Servicio Fijo
+              </h3>
+              <button
+                type="button"
+                onClick={() => setServicioEditando(null)}
+                className="text-stone-400 hover:text-stone-900"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-stone-600 mb-1">
+                Nombre del servicio
+              </label>
+              <input
+                required
+                value={servicioEditando.nombre}
+                onChange={(e) =>
+                  setServicioEditando({ ...servicioEditando, nombre: e.target.value })
+                }
+                className="w-full px-3 py-2 border border-stone-300 rounded-xl text-sm"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-stone-600 mb-1">
+                  Tarifa fija (C$)
+                </label>
+                <input
+                  required
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  value={servicioEditando.precio_venta}
+                  onChange={(e) =>
+                    setServicioEditando({
+                      ...servicioEditando,
+                      precio_venta: e.target.value,
+                    })
+                  }
+                  className="w-full px-3 py-2 border border-stone-300 rounded-xl text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-stone-600 mb-1">
+                  Costo base (C$)
+                </label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  value={servicioEditando.costo_total}
+                  onChange={(e) =>
+                    setServicioEditando({
+                      ...servicioEditando,
+                      costo_total: e.target.value,
+                    })
+                  }
+                  className="w-full px-3 py-2 border border-stone-300 rounded-xl text-sm"
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setServicioEditando(null)}
+                className="px-4 py-2 rounded-xl text-sm border border-stone-300 text-stone-700"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={guardandoEdicion}
+                className="bg-sky-700 hover:bg-sky-600 text-white px-4 py-2 rounded-xl text-sm font-semibold flex items-center gap-1.5 disabled:opacity-60"
+              >
+                {guardandoEdicion ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Save className="w-4 h-4" />
+                )}
+                Guardar cambios
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }
