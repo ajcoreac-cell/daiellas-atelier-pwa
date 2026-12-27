@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { supabase } from '@/lib/supabaseClient';
 import {
   Eye,
@@ -27,6 +27,9 @@ export default function HistorialReportesView({ cotizaciones, clientes, recargar
   const [anticiposEdit, setAnticiposEdit] = useState({});
   const [guardandoId, setGuardandoId] = useState(null);
 
+  // Mapa { id_cotizacion: 'Nombre de la primera prenda' }
+  const [prendasPrincipales, setPrendasPrincipales] = useState({});
+
   // Modal detalle
   const [cotModal, setCotModal] = useState(null);
   const [subTab, setSubTab] = useState('factura');
@@ -40,6 +43,50 @@ export default function HistorialReportesView({ cotizaciones, clientes, recargar
   const [mesReporte, setMesReporte] = useState(mesActual);
   const [reporteMO, setReporteMO] = useState(null);
   const [cargandoReporte, setCargandoReporte] = useState(false);
+
+  // Cargar SOLO la primera prenda de cada cotización
+  useEffect(() => {
+    const cargarPrendasPrincipales = async () => {
+      if (!cotizaciones || cotizaciones.length === 0) {
+        setPrendasPrincipales({});
+        return;
+      }
+
+      const ids = cotizaciones.map((c) => c.id_cotizacion).filter(Boolean);
+      if (ids.length === 0) return;
+
+      const [{ data: matRows }, { data: moRows }] = await Promise.all([
+        supabase
+          .from('detalle_materiales')
+          .select('id_cotizacion, prenda')
+          .in('id_cotizacion', ids),
+        supabase
+          .from('detalle_mano_obra')
+          .select('id_cotizacion, prenda')
+          .in('id_cotizacion', ids),
+      ]);
+
+      const mapa = {};
+
+      // Toma la primera prenda encontrada en materiales
+      (matRows || []).forEach((row) => {
+        if (row.id_cotizacion && row.prenda && !mapa[row.id_cotizacion]) {
+          mapa[row.id_cotizacion] = row.prenda;
+        }
+      });
+
+      // Si alguna cotización solo tiene mano de obra, toma la primera de ahí
+      (moRows || []).forEach((row) => {
+        if (row.id_cotizacion && row.prenda && !mapa[row.id_cotizacion]) {
+          mapa[row.id_cotizacion] = row.prenda;
+        }
+      });
+
+      setPrendasPrincipales(mapa);
+    };
+
+    cargarPrendasPrincipales();
+  }, [cotizaciones]);
 
   const formatearFecha = (fechaIso) => {
     if (!fechaIso) return '';
@@ -321,7 +368,7 @@ export default function HistorialReportesView({ cotizaciones, clientes, recargar
           <thead className="bg-stone-50 border-b border-stone-200 text-stone-600">
             <tr>
               <th className="p-3">Código</th>
-              <th className="p-3">Cliente</th>
+              <th className="p-3">Cliente / Prenda</th>
               <th className="p-3">Fecha / Entrega</th>
               <th className="p-3 text-right">Total</th>
               <th className="p-3 text-center">Anticipo (C$)</th>
@@ -339,11 +386,19 @@ export default function HistorialReportesView({ cotizaciones, clientes, recargar
                 anticiposEdit[cot.id_cotizacion] !== undefined
                   ? anticiposEdit[cot.id_cotizacion]
                   : Number(cot.anticipo || 0).toFixed(2);
+              const prendaPrincipal = prendasPrincipales[cot.id_cotizacion];
 
               return (
                 <tr key={cot.id_cotizacion}>
                   <td className="p-3 font-mono text-xs text-stone-500">{cot.id_cotizacion}</td>
-                  <td className="p-3 font-medium">{cot.cliente}</td>
+                  <td className="p-3">
+                    <div className="font-medium text-stone-900">{cot.cliente}</div>
+                    {prendaPrincipal && (
+                      <div className="text-xs font-medium text-[#9A7B56] mt-0.5 truncate max-w-[200px]">
+                        {prendaPrincipal}
+                      </div>
+                    )}
+                  </td>
                   <td className="p-3 text-xs">
                     <div>{formatearFecha(cot.fecha)}</div>
                     {cot.fecha_entrega && (() => {
