@@ -3,7 +3,7 @@
 import React, { useState, useMemo } from 'react';
 import { supabase } from '@/lib/supabaseClient';
 import { PROCESOS_COSTURA } from '@/lib/constants';
-import { Plus, Trash2, Save, Loader2, X } from 'lucide-react';
+import { Plus, Trash2, Save, Loader2, X, Scissors } from 'lucide-react';
 
 const CATEGORIAS_INSUMOS = [
   'Telas y fibras',
@@ -44,13 +44,28 @@ export default function CotizarView({ clientes, insumos, recargar }) {
   });
 
   const clientesOrdenados = useMemo(
-    () => [...clientes].sort((a, b) => (a.nombre || '').localeCompare(b.nombre || '')),
+    () =>
+      [...clientes].sort((a, b) =>
+        (a.nombre || '').localeCompare(b.nombre || '', 'es', { sensitivity: 'base' })
+      ),
     [clientes]
   );
 
   const insumosOrdenados = useMemo(
-    () => [...insumos].sort((a, b) => (a.nombre || '').localeCompare(b.nombre || '')),
+    () =>
+      [...insumos].sort((a, b) =>
+        (a.nombre || '').localeCompare(b.nombre || '', 'es', { sensitivity: 'base' })
+      ),
     [insumos]
+  );
+
+  // Materiales de la prenda actual también mostrados en orden alfabético
+  const materialesPrendaOrdenados = useMemo(
+    () =>
+      [...materialesPrenda].sort((a, b) =>
+        (a.insumo || '').localeCompare(b.insumo || '', 'es', { sensitivity: 'base' })
+      ),
+    [materialesPrenda]
   );
 
   const insumoSeleccionado = insumos.find((i) => i.id === idInsumoSel);
@@ -100,26 +115,39 @@ export default function CotizarView({ clientes, insumos, recargar }) {
       return;
     }
     const costoUnit = Number(insumoSeleccionado.costo_unitario) || 0;
-    setMaterialesPrenda([
-      ...materialesPrenda,
-      {
-        insumo: insumoSeleccionado.nombre,
-        color: colorInsumo.trim() || 'N/A',
-        proveedor: insumoSeleccionado.proveedor || 'N/A',
-        unidad: insumoSeleccionado.unidad || '',
-        cantidad,
-        costo_unitario: costoUnit,
-        subtotal: cantidad * costoUnit,
-      },
-    ]);
+    setMaterialesPrenda((prev) =>
+      [
+        ...prev,
+        {
+          id_temp: `${Date.now()}-${Math.random()}`,
+          insumo: insumoSeleccionado.nombre,
+          color: colorInsumo.trim() || 'N/A',
+          proveedor: insumoSeleccionado.proveedor || 'N/A',
+          unidad: insumoSeleccionado.unidad || '',
+          cantidad,
+          costo_unitario: costoUnit,
+          subtotal: cantidad * costoUnit,
+        },
+      ].sort((a, b) =>
+        (a.insumo || '').localeCompare(b.insumo || '', 'es', { sensitivity: 'base' })
+      )
+    );
     setIdInsumoSel('');
     setColorInsumo('');
     setCantInsumo('');
   };
 
-  const quitarMaterialPrenda = (idx) => {
-    setMaterialesPrenda(materialesPrenda.filter((_, i) => i !== idx));
+  const quitarMaterialPrenda = (idTemp) => {
+    setMaterialesPrenda((prev) => prev.filter((m) => m.id_temp !== idTemp));
   };
+
+  const limpiarManoObraActual = () => {
+    setHorasMO({});
+  };
+
+  const tieneHorasActuales = Object.values(horasMO).some(
+    (v) => (parseFloat(v) || 0) > 0
+  );
 
   const agregarPrendaACotizacion = () => {
     const nombre = nombrePrenda.trim();
@@ -150,7 +178,7 @@ export default function CotizarView({ clientes, insumos, recargar }) {
       ...prendas,
       {
         nombre,
-        materiales: materialesPrenda,
+        materiales: materialesPrendaOrdenados,
         manoObra: manoObraPrenda,
         totalMat,
         totalMO,
@@ -164,6 +192,44 @@ export default function CotizarView({ clientes, insumos, recargar }) {
 
   const quitarPrenda = (idx) => {
     setPrendas(prendas.filter((_, i) => i !== idx));
+  };
+
+  // Corregir horas de una etapa de mano de obra dentro de una prenda ya agregada
+  const actualizarHorasPrenda = (prendaIdx, idProceso, nuevasHoras) => {
+    const h = nuevasHoras === '' ? 0 : Math.max(0, parseFloat(nuevasHoras) || 0);
+    setPrendas((prev) =>
+      prev.map((p, i) => {
+        if (i !== prendaIdx) return p;
+        const nuevaMO = p.manoObra.map((mo) =>
+          mo.id_proceso === idProceso
+            ? { ...mo, horas: h, pago_salario: h * mo.tarifa_hora }
+            : mo
+        );
+        const totalMO = nuevaMO.reduce((a, m) => a + m.pago_salario, 0);
+        return { ...p, manoObra: nuevaMO, totalMO };
+      })
+    );
+  };
+
+  // Eliminar una etapa individual de mano de obra dentro de una prenda ya agregada
+  const quitarEtapaMOPrenda = (prendaIdx, idProceso) => {
+    setPrendas((prev) =>
+      prev.map((p, i) => {
+        if (i !== prendaIdx) return p;
+        const nuevaMO = p.manoObra.filter((mo) => mo.id_proceso !== idProceso);
+        const totalMO = nuevaMO.reduce((a, m) => a + m.pago_salario, 0);
+        return { ...p, manoObra: nuevaMO, totalMO };
+      })
+    );
+  };
+
+  // Eliminar TODA la mano de obra de una prenda ya agregada (sin borrar sus materiales)
+  const eliminarSoloManoObraPrenda = (prendaIdx) => {
+    setPrendas((prev) =>
+      prev.map((p, i) =>
+        i === prendaIdx ? { ...p, manoObra: [], totalMO: 0 } : p
+      )
+    );
   };
 
   // Totales globales de la cotización
@@ -241,17 +307,19 @@ export default function CotizarView({ clientes, insumos, recargar }) {
             subtotal: m.subtotal,
           });
         });
-        p.manoObra.forEach((mo) => {
-          filasMO.push({
-            id_cotizacion: idCot,
-            prenda: p.nombre,
-            id_proceso: mo.id_proceso,
-            proceso: mo.proceso,
-            tarifa_hora: mo.tarifa_hora,
-            horas: mo.horas,
-            pago_salario: mo.pago_salario,
+        p.manoObra
+          .filter((mo) => mo.horas > 0)
+          .forEach((mo) => {
+            filasMO.push({
+              id_cotizacion: idCot,
+              prenda: p.nombre,
+              id_proceso: mo.id_proceso,
+              proceso: mo.proceso,
+              tarifa_hora: mo.tarifa_hora,
+              horas: mo.horas,
+              pago_salario: mo.pago_salario,
+            });
           });
-        });
       });
 
       if (filasMat.length > 0) {
@@ -368,7 +436,7 @@ export default function CotizarView({ clientes, insumos, recargar }) {
         {/* Materiales de la prenda */}
         <div className="space-y-2.5 border-t border-stone-100 pt-3">
           <div className="flex items-center justify-between gap-2">
-            <p className="text-xs font-bold uppercase text-stone-500">Materiales</p>
+            <p className="text-xs font-bold uppercase text-stone-500">Materiales (A–Z)</p>
             <button
               type="button"
               onClick={() => setMostrarNuevoInsumo(true)}
@@ -414,7 +482,7 @@ export default function CotizarView({ clientes, insumos, recargar }) {
             </button>
           </div>
 
-          {materialesPrenda.length > 0 && (
+          {materialesPrendaOrdenados.length > 0 && (
             <div className="border border-stone-200 rounded-xl overflow-x-auto">
               <table className="w-full text-xs text-left">
                 <thead className="bg-stone-50 border-b border-stone-200">
@@ -427,8 +495,8 @@ export default function CotizarView({ clientes, insumos, recargar }) {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-stone-100">
-                  {materialesPrenda.map((m, i) => (
-                    <tr key={i}>
+                  {materialesPrendaOrdenados.map((m) => (
+                    <tr key={m.id_temp}>
                       <td className="p-2 font-medium">{m.insumo}</td>
                       <td className="p-2">{m.color}</td>
                       <td className="p-2">
@@ -440,8 +508,9 @@ export default function CotizarView({ clientes, insumos, recargar }) {
                       <td className="p-2 text-right">
                         <button
                           type="button"
-                          onClick={() => quitarMaterialPrenda(i)}
+                          onClick={() => quitarMaterialPrenda(m.id_temp)}
                           className="text-stone-400 hover:text-red-600"
+                          title="Quitar material"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -456,9 +525,20 @@ export default function CotizarView({ clientes, insumos, recargar }) {
 
         {/* Mano de obra de la prenda */}
         <div className="space-y-2.5 border-t border-stone-100 pt-3">
-          <p className="text-xs font-bold uppercase text-stone-500">
-            Mano de Obra (horas por etapa)
-          </p>
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs font-bold uppercase text-stone-500">
+              Mano de Obra (horas por etapa)
+            </p>
+            {tieneHorasActuales && (
+              <button
+                type="button"
+                onClick={limpiarManoObraActual}
+                className="text-xs font-semibold text-red-600 hover:underline flex items-center gap-1"
+              >
+                <Trash2 className="w-3.5 h-3.5" /> Eliminar solo mano de obra
+              </button>
+            )}
+          </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-2.5">
             {PROCESOS_COSTURA.map((p) => (
               <div
@@ -503,26 +583,84 @@ export default function CotizarView({ clientes, insumos, recargar }) {
             {prendas.length === 1 ? 'prenda' : 'prendas'})
           </h3>
 
-          <div className="space-y-2">
+          <div className="space-y-3">
             {prendas.map((p, idx) => (
               <div
                 key={idx}
-                className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl border border-stone-200 bg-stone-50 text-sm"
+                className="p-3.5 rounded-xl border border-stone-200 bg-stone-50 space-y-2.5 text-sm"
               >
-                <div>
-                  <p className="font-semibold text-stone-900">{p.nombre}</p>
-                  <p className="text-xs text-stone-500">
-                    Materiales: C$ {p.totalMat.toFixed(2)} · Mano de obra: C${' '}
-                    {p.totalMO.toFixed(2)}
-                  </p>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="font-semibold text-stone-900">{p.nombre}</p>
+                    <p className="text-xs text-stone-500">
+                      Materiales: C$ {p.totalMat.toFixed(2)} · Mano de obra: C${' '}
+                      {p.totalMO.toFixed(2)}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {p.manoObra.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => eliminarSoloManoObraPrenda(idx)}
+                        className="text-xs font-medium text-red-600 hover:bg-red-50 px-2 py-1 rounded-lg border border-red-200 flex items-center gap-1"
+                        title="Eliminar solo la mano de obra de esta prenda"
+                      >
+                        <Scissors className="w-3 h-3" /> Quitar MO
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => quitarPrenda(idx)}
+                      className="text-stone-400 hover:text-red-600 p-1"
+                      title="Eliminar prenda completa"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => quitarPrenda(idx)}
-                  className="text-stone-400 hover:text-red-600 p-1"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
+
+                {/* Desglose editable de mano de obra de esta prenda */}
+                {p.manoObra.length > 0 && (
+                  <div className="bg-white border border-stone-200 rounded-lg p-2.5 space-y-1.5">
+                    <p className="text-[11px] font-bold uppercase text-stone-400">
+                      Editar tiempos de mano de obra
+                    </p>
+                    {p.manoObra.map((mo) => (
+                      <div
+                        key={mo.id_proceso}
+                        className="flex flex-wrap items-center justify-between gap-2 text-xs"
+                      >
+                        <span className="text-stone-700 font-medium flex-1 min-w-[120px]">
+                          {mo.proceso} (C$ {Number(mo.tarifa_hora).toFixed(2)}/hr)
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="number"
+                            min="0"
+                            step="0.25"
+                            value={mo.horas}
+                            onChange={(e) =>
+                              actualizarHorasPrenda(idx, mo.id_proceso, e.target.value)
+                            }
+                            className="w-16 px-1.5 py-0.5 border border-stone-300 rounded text-center"
+                          />
+                          <span className="text-stone-500">hrs</span>
+                          <span className="font-semibold text-stone-900 w-20 text-right">
+                            C$ {Number(mo.pago_salario).toFixed(2)}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => quitarEtapaMOPrenda(idx, mo.id_proceso)}
+                            className="text-stone-400 hover:text-red-600 p-0.5"
+                            title="Eliminar esta etapa"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             ))}
           </div>
