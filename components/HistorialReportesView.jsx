@@ -12,6 +12,7 @@ import {
   X,
   Loader2,
   RefreshCw,
+  CheckCircle2,
 } from 'lucide-react';
 
 const ETAPAS_PRODUCCION = [
@@ -68,14 +69,12 @@ export default function HistorialReportesView({ cotizaciones, clientes, recargar
 
       const mapa = {};
 
-      // Toma la primera prenda encontrada en materiales
       (matRows || []).forEach((row) => {
         if (row.id_cotizacion && row.prenda && !mapa[row.id_cotizacion]) {
           mapa[row.id_cotizacion] = row.prenda;
         }
       });
 
-      // Si alguna cotización solo tiene mano de obra, toma la primera de ahí
       (moRows || []).forEach((row) => {
         if (row.id_cotizacion && row.prenda && !mapa[row.id_cotizacion]) {
           mapa[row.id_cotizacion] = row.prenda;
@@ -132,6 +131,39 @@ export default function HistorialReportesView({ cotizaciones, clientes, recargar
       alert(
         `Anticipo actualizado para ${cot.id_cotizacion}:\nAnticipo: C$ ${nuevoAnticipo.toFixed(2)}\nSaldo: C$ ${nuevoSaldo.toFixed(2)}\nEstado: ${nuevoEstado}`
       );
+      recargar();
+    }
+  };
+
+  // NUEVO: Botón de 1 clic para marcar como totalmente pagado (saldo C$ 0.00 y estado Cobrado)
+  const marcarPagadoTotal = async (cot) => {
+    const totalVenta = Number(cot.total_venta) || 0;
+    const saldoActual = Number(cot.saldo_pendiente) || 0;
+
+    const ok = window.confirm(
+      `¿Confirmas que ${cot.cliente} ya canceló/pagó el saldo pendiente de C$ ${saldoActual.toFixed(2)}?\n\nLa cotización ${cot.id_cotizacion} quedará con saldo C$ 0.00 y estado "Cobrado".`
+    );
+    if (!ok) return;
+
+    setGuardandoId(cot.id_cotizacion);
+    const { error } = await supabase
+      .from('cotizaciones')
+      .update({
+        anticipo: totalVenta,
+        saldo_pendiente: 0,
+        estado: 'Cobrado',
+      })
+      .eq('id_cotizacion', cot.id_cotizacion);
+
+    setGuardandoId(null);
+    if (error) {
+      alert('Error al marcar como pagado: ' + error.message);
+    } else {
+      setAnticiposEdit((prev) => ({
+        ...prev,
+        [cot.id_cotizacion]: totalVenta.toFixed(2),
+      }));
+      alert(`¡Listo! La cotización ${cot.id_cotizacion} quedó marcada como Cobrado (Saldo C$ 0.00).`);
       recargar();
     }
   };
@@ -380,6 +412,7 @@ export default function HistorialReportesView({ cotizaciones, clientes, recargar
           <tbody className="divide-y divide-stone-100">
             {cotizaciones.map((cot) => {
               const esCobrado = (cot.estado || '').toLowerCase() === 'cobrado';
+              const esCancelada = (cot.estado || '').toLowerCase() === 'cancelada';
               const esAprobada = (cot.estado || '') === 'Aprobada';
               const saldo = Number(cot.saldo_pendiente) || 0;
               const valAnticipo =
@@ -405,7 +438,7 @@ export default function HistorialReportesView({ cotizaciones, clientes, recargar
                       const d = diasParaEntrega(cot.fecha_entrega);
                       let color = 'text-stone-500';
                       let etiqueta = '';
-                      if (!esCobrado && (cot.estado || '') !== 'Cancelada') {
+                      if (!esCobrado && !esCancelada) {
                         if (d < 0) {
                           color = 'text-red-700 font-bold';
                           etiqueta = `(Vencida hace ${Math.abs(d)}d)`;
@@ -433,7 +466,7 @@ export default function HistorialReportesView({ cotizaciones, clientes, recargar
                         type="number"
                         min="0"
                         step="0.01"
-                        disabled={esCobrado}
+                        disabled={esCobrado || esCancelada}
                         value={valAnticipo}
                         onChange={(e) =>
                           setAnticiposEdit({
@@ -443,7 +476,7 @@ export default function HistorialReportesView({ cotizaciones, clientes, recargar
                         }
                         className="w-24 px-2 py-1 border border-stone-300 rounded-lg text-right text-xs font-semibold disabled:bg-stone-100"
                       />
-                      {!esCobrado && (
+                      {!esCobrado && !esCancelada && (
                         <button
                           onClick={() => guardarAnticipo(cot)}
                           disabled={guardandoId === cot.id_cotizacion}
@@ -474,8 +507,8 @@ export default function HistorialReportesView({ cotizaciones, clientes, recargar
                     >
                       <option value="Pendiente">Pendiente</option>
                       <option value="Aprobada">Aprobada</option>
-                      <option value="Cobrado">Cobrado</option>
-                      <option value="Cancelada">Cancelada</option>
+                      <option value="Cobrado">Cobrado (Pagado)</option>
+                      <option value="Cancelada">Cancelada (Anulada)</option>
                     </select>
                     {esAprobada && (
                       <select
@@ -492,7 +525,17 @@ export default function HistorialReportesView({ cotizaciones, clientes, recargar
                     )}
                   </td>
                   <td className="p-3">
-                    <div className="flex items-center justify-center gap-2">
+                    <div className="flex items-center justify-center gap-1.5">
+                      {!esCobrado && !esCancelada && (
+                        <button
+                          onClick={() => marcarPagadoTotal(cot)}
+                          disabled={guardandoId === cot.id_cotizacion}
+                          title="Marcar como ya pagado / cancelado (saldo C$ 0.00)"
+                          className="bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1 whitespace-nowrap disabled:opacity-60"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" /> Pagado
+                        </button>
+                      )}
                       <button
                         onClick={() => abrirDetalle(cot)}
                         className="bg-stone-800 hover:bg-stone-700 text-white px-2.5 py-1.5 rounded-lg text-xs flex items-center gap-1"
