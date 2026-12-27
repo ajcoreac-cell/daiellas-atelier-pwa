@@ -30,6 +30,12 @@ export default function VentasView({
 
   const prodSel = productos.find((p) => p.id === idProd);
 
+  const serviciosGuardados = useMemo(
+    () =>
+      productos.filter((p) => (p.categoria || '').toLowerCase() === 'servicio'),
+    [productos]
+  );
+
   const registrarVenta = async (e) => {
     e.preventDefault();
     const cant = Math.max(1, parseInt(cantidad, 10) || 1);
@@ -221,7 +227,11 @@ export default function VentasView({
           >
             <option value="">Seleccionar producto en stock...</option>
             {productos
-              .filter((p) => Number(p.stock) > 0)
+              .filter(
+                (p) =>
+                  Number(p.stock) > 0 &&
+                  (p.categoria || '').toLowerCase() !== 'servicio'
+              )
               .map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.nombre} ({p.stock} disp.) — C$ {Number(p.precio_venta).toFixed(2)}
@@ -230,9 +240,27 @@ export default function VentasView({
           </select>
         ) : (
           <>
+            <select
+              value=""
+              onChange={(e) => {
+                const srv = serviciosGuardados.find((s) => s.id === e.target.value);
+                if (srv) {
+                  setNombreServicio(srv.nombre);
+                  setTarifaServicio(String(Number(srv.precio_venta || 0)));
+                }
+              }}
+              className="md:col-span-2 px-3 py-2 border border-sky-300 bg-sky-50/40 rounded-xl text-sm"
+            >
+              <option value="">Elegir servicio guardado...</option>
+              {serviciosGuardados.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.nombre} — C$ {Number(s.precio_venta).toFixed(2)}
+                </option>
+              ))}
+            </select>
             <input
               required
-              placeholder="Servicio (ej. Ruedo, Ajuste, Zipper)"
+              placeholder="Servicio (ej. Ruedo, Insignias)"
               value={nombreServicio}
               onChange={(e) => setNombreServicio(e.target.value)}
               className="px-3 py-2 border border-stone-300 rounded-xl text-sm"
