@@ -135,7 +135,7 @@ export default function HistorialReportesView({ cotizaciones, clientes, recargar
     }
   };
 
-  // NUEVO: Botón de 1 clic para marcar como totalmente pagado (saldo C$ 0.00 y estado Cobrado)
+  // Botón de 1 clic para marcar como totalmente pagado (solo visible si está Aprobada)
   const marcarPagadoTotal = async (cot) => {
     const totalVenta = Number(cot.total_venta) || 0;
     const saldoActual = Number(cot.saldo_pendiente) || 0;
@@ -526,7 +526,7 @@ export default function HistorialReportesView({ cotizaciones, clientes, recargar
                   </td>
                   <td className="p-3">
                     <div className="flex items-center justify-center gap-1.5">
-                      {!esCobrado && !esCancelada && (
+                      {esAprobada && (
                         <button
                           onClick={() => marcarPagadoTotal(cot)}
                           disabled={guardandoId === cot.id_cotizacion}
