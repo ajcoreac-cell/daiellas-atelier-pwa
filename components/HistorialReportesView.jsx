@@ -13,7 +13,6 @@ import {
   Loader2,
   RefreshCw,
   CheckCircle2,
-  Wrench,
 } from 'lucide-react';
 
 const ETAPAS_PRODUCCION = [
@@ -87,8 +86,6 @@ export default function HistorialReportesView({ cotizaciones, clientes, recargar
 
     cargarPrendasPrincipales();
   }, [cotizaciones]);
-
-  const redondearMultiplo10 = (valor) => Math.ceil((Number(valor) || 0) / 10) * 10;
 
   const formatearFecha = (fechaIso) => {
     if (!fechaIso) return '';
@@ -167,46 +164,6 @@ export default function HistorialReportesView({ cotizaciones, clientes, recargar
         [cot.id_cotizacion]: totalVenta.toFixed(2),
       }));
       alert(`¡Listo! La cotización ${cot.id_cotizacion} quedó marcada como Cobrado (Saldo C$ 0.00).`);
-      recargar();
-    }
-  };
-
-  // Guardar cotización como servicio de tarifa fija redondeado al múltiplo de 10
-  const guardarComoServicio = async (cot) => {
-    const nombre =
-      prendasPrincipales[cot.id_cotizacion] || `Servicio ${cot.id_cotizacion}`;
-    const precioRedondeado = redondearMultiplo10(cot.total_venta);
-    const costoBase =
-      Number(cot.total_materiales || 0) + Number(cot.total_mo_base || 0);
-
-    const ok = window.confirm(
-      `¿Guardar "${nombre}" como servicio fijo en Ventas?\n\nPrecio original: C$ ${Number(
-        cot.total_venta || 0
-      ).toFixed(2)}\nPrecio redondeado (múltiplo de 10): C$ ${precioRedondeado.toFixed(2)}`
-    );
-    if (!ok) return;
-
-    setGuardandoId(cot.id_cotizacion);
-    const idServicio = `SRV-${Math.floor(1000 + Math.random() * 9000)}`;
-    const { error } = await supabase.from('productos_venta').insert([
-      {
-        id: idServicio,
-        nombre,
-        categoria: 'Servicio',
-        precio_venta: precioRedondeado,
-        costo_total: costoBase,
-        stock: 999,
-        visible_tienda: false,
-      },
-    ]);
-
-    setGuardandoId(null);
-    if (error) {
-      alert('Error al guardar el servicio: ' + error.message);
-    } else {
-      alert(
-        `¡Listo! "${nombre}" quedó guardado con tarifa fija de C$ ${precioRedondeado.toFixed(2)}.`
-      );
       recargar();
     }
   };
@@ -579,14 +536,6 @@ export default function HistorialReportesView({ cotizaciones, clientes, recargar
                           <CheckCircle2 className="w-3.5 h-3.5" /> Pagado
                         </button>
                       )}
-                      <button
-                        onClick={() => guardarComoServicio(cot)}
-                        disabled={guardandoId === cot.id_cotizacion}
-                        title="Guardar como servicio de tarifa fija (redondeado a múltiplo de 10)"
-                        className="bg-sky-600 hover:bg-sky-700 text-white px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1 whitespace-nowrap disabled:opacity-60"
-                      >
-                        <Wrench className="w-3.5 h-3.5" /> Servicio
-                      </button>
                       <button
                         onClick={() => abrirDetalle(cot)}
                         className="bg-stone-800 hover:bg-stone-700 text-white px-2.5 py-1.5 rounded-lg text-xs flex items-center gap-1"
