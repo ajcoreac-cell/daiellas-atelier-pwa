@@ -1,11 +1,9 @@
 import Link from 'next/link';
-import { notFound } from 'next/navigation';
 import { supabase } from '@/lib/supabaseClient';
 import { ArrowLeft, MessageCircle } from 'lucide-react';
 
 export const dynamic = 'force-dynamic';
 
-// Esto hace que al compartir el link en WhatsApp/Facebook/Instagram salga la foto y nombre del producto
 export async function generateMetadata({ params }) {
   const { data: producto } = await supabase
     .from('productos_venta')
@@ -13,21 +11,9 @@ export async function generateMetadata({ params }) {
     .eq('id', params.id)
     .single();
 
-  const { data: producto, error } = await supabase
-  .from('productos_venta')
-  .select('*')
-  .eq('id', params.id)
-  .single();
-
-if (error || !producto) {
-  return (
-    <div className="p-10 text-center">
-      <h1 className="text-xl font-bold">No se cargó el producto: {params.id}</h1>
-      <p className="text-sm text-red-600 mt-2">{error?.message || 'Producto no encontrado'}</p>
-    </div>
-  );
-}
-
+  if (!producto) {
+    return { title: 'Producto no encontrado | Daiellas' };
+  }
 
   return {
     title: `${producto.nombre} | Daiellas`,
@@ -45,13 +31,32 @@ if (error || !producto) {
 }
 
 export default async function ProductoPage({ params }) {
-  const { data: producto } = await supabase
+  const { data: producto, error } = await supabase
     .from('productos_venta')
     .select('*')
     .eq('id', params.id)
     .single();
 
-  if (!producto) notFound();
+  if (error || !producto) {
+    return (
+      <div className="min-h-screen bg-[#faf8f5] flex items-center justify-center p-6">
+        <div className="bg-white border border-stone-200 rounded-2xl p-8 max-w-md w-full text-center space-y-3 shadow-sm">
+          <h1 className="text-lg font-bold text-stone-900">
+            No se encontró el producto: {params.id}
+          </h1>
+          <p className="text-xs text-red-600">
+            {error?.message || 'Sin resultados en la tabla productos_venta'}
+          </p>
+          <Link
+            href="/"
+            className="inline-flex items-center gap-1.5 text-sm font-medium text-stone-700 hover:text-stone-900 pt-2"
+          >
+            <ArrowLeft className="w-4 h-4" /> Volver a la tienda
+          </Link>
+        </div>
+      </div>
+    );
+  }
 
   const { data: configRows } = await supabase
     .from('config_contenido')
