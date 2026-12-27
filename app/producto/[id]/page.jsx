@@ -13,9 +13,21 @@ export async function generateMetadata({ params }) {
     .eq('id', params.id)
     .single();
 
-  if (!producto) {
-    return { title: 'Producto no encontrado | Daiellas' };
-  }
+  const { data: producto, error } = await supabase
+  .from('productos_venta')
+  .select('*')
+  .eq('id', params.id)
+  .single();
+
+if (error || !producto) {
+  return (
+    <div className="p-10 text-center">
+      <h1 className="text-xl font-bold">No se cargó el producto: {params.id}</h1>
+      <p className="text-sm text-red-600 mt-2">{error?.message || 'Producto no encontrado'}</p>
+    </div>
+  );
+}
+
 
   return {
     title: `${producto.nombre} | Daiellas`,
