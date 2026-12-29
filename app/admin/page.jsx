@@ -4,6 +4,7 @@ import React, { useEffect, useState, useMemo } from 'react';
 import Link from 'next/link';
 import { supabase } from '@/lib/supabaseClient';
 import EditorContenidoView from '@/components/EditorContenidoView';
+import OrganizarWebView from '@/components/OrganizarWebView';
 import MedidasView from '@/components/MedidasView';
 import CotizarView from '@/components/CotizarView';
 import HistorialReportesView from '@/components/HistorialReportesView';
@@ -30,6 +31,7 @@ import {
   Bell,
   TrendingUp,
   ArrowLeft,
+  Globe,
 } from 'lucide-react';
 
 function LoginScreen() {
@@ -189,6 +191,7 @@ export default function AdminPage() {
     { id: 'dashboard', label: 'Inicio', icon: LayoutDashboard },
     { id: 'ventas', label: 'Ventas', icon: TrendingUp },
     { id: 'inventario', label: 'Inventario & Tienda', icon: ShoppingBag },
+    { id: 'organizar-web', label: 'Organizar Web', icon: Globe },
     { id: 'contenido', label: 'Textos e Imágenes', icon: Pencil },
     { id: 'cotizar', label: 'Nueva Cotización', icon: PlusCircle },
     { id: 'cotizaciones', label: 'Historial y Reportes', icon: FileText },
@@ -298,7 +301,12 @@ export default function AdminPage() {
           />
         )}
         {activeTab === 'ventas' && (
-          <VentasView ventas={ventas} productos={productos} recargar={cargarDatos} />
+          <VentasView
+            ventas={ventas}
+            productos={productos}
+            cotizaciones={cotizaciones}
+            recargar={cargarDatos}
+          />
         )}
         {activeTab === 'inventario' && (
           <InventarioView
@@ -308,6 +316,7 @@ export default function AdminPage() {
             recargar={cargarDatos}
           />
         )}
+        {activeTab === 'organizar-web' && <OrganizarWebView />}
         {activeTab === 'contenido' && <EditorContenidoView />}
         {activeTab === 'cotizar' && (
           <CotizarView clientes={clientes} insumos={insumos} recargar={cargarDatos} />
@@ -336,19 +345,40 @@ export default function AdminPage() {
 
 function DashboardResumen({ clientes, cotizaciones, productos, ventas, onNavigate }) {
   const mesStr = new Date().toISOString().slice(0, 7);
-  const ventasMes = ventas
+
+  const ventasTiendaMes = ventas
     .filter((v) => String(v.fecha || '').slice(0, 7) === mesStr)
     .reduce((a, v) => a + (Number(v.total_venta) || 0), 0);
-  const gananciaMes = ventas
+
+  const gananciaTiendaMes = ventas
     .filter((v) => String(v.fecha || '').slice(0, 7) === mesStr)
     .reduce((a, v) => a + (Number(v.ganancia_neta) || 0), 0);
+
+  const cotizacionesCobradasMes = cotizaciones.filter(
+    (c) =>
+      (c.estado || '').toLowerCase() === 'cobrado' &&
+      String(c.fecha || '').slice(0, 7) === mesStr
+  );
+
+  const ventasMes =
+    ventasTiendaMes +
+    cotizacionesCobradasMes.reduce((a, c) => a + (Number(c.total_venta) || 0), 0);
+
+  const gananciaMes =
+    gananciaTiendaMes +
+    cotizacionesCobradasMes.reduce((a, c) => a + (Number(c.ganancia_local) || 0), 0);
+
+  const productosEnStock = productos.filter(
+    (p) =>
+      Number(p.stock) > 0 && (p.categoria || '').toLowerCase() !== 'servicio'
+  ).length;
 
   const cards = [
     { label: 'Ventas del mes', value: `C$ ${ventasMes.toFixed(0)}`, tab: 'ventas' },
     { label: 'Ganancia del mes', value: `C$ ${gananciaMes.toFixed(0)}`, tab: 'ventas' },
     {
       label: 'Productos en stock',
-      value: productos.filter((p) => p.stock > 0).length,
+      value: productosEnStock,
       tab: 'inventario',
     },
     { label: 'Cotizaciones', value: cotizaciones.length, tab: 'cotizaciones' },
