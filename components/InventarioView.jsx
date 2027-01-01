@@ -3,15 +3,16 @@
 import React, { useState } from 'react';
 import { supabase } from '@/lib/supabaseClient';
 import { PROCESOS_COSTURA } from '@/lib/constants';
-import { Plus, X, Trash2, Loader2, Tag, Eye } from 'lucide-react';
+import { Plus, X, Trash2, Loader2, Tag, Eye, Pencil } from 'lucide-react';
 
 export default function InventarioView({ productos, categorias, insumos, recargar }) {
   const [mostrarForm, setMostrarForm] = useState(false);
+  const [editandoId, setEditandoId] = useState(null);
   const [verProducto, setVerProducto] = useState(null);
   const [nuevaCat, setNuevaCat] = useState('');
   const [subiendoFoto, setSubiendoFoto] = useState(false);
 
-  const [form, setForm] = useState({
+  const formVacio = {
     nombre: '',
     categoria: '',
     talla: '',
@@ -21,14 +22,51 @@ export default function InventarioView({ productos, categorias, insumos, recarga
     imagen_url: '',
     descripcion: '',
     visible_tienda: true,
-  });
+  };
 
+  const [form, setForm] = useState(formVacio);
   const [idInsumo, setIdInsumo] = useState('');
   const [cantInsumo, setCantInsumo] = useState('');
   const [recetaInsumos, setRecetaInsumos] = useState([]);
   const [horasMO, setHorasMO] = useState({});
 
   const insumoSel = insumos.find((i) => i.id === idInsumo);
+
+  const limpiarFormulario = () => {
+    setForm(formVacio);
+    setRecetaInsumos([]);
+    setHorasMO({});
+    setIdInsumo('');
+    setCantInsumo('');
+    setEditandoId(null);
+    setMostrarForm(false);
+  };
+
+  const iniciarEdicion = (p) => {
+    setEditandoId(p.id);
+    setForm({
+      nombre: p.nombre || '',
+      categoria: p.categoria || '',
+      talla: p.talla || '',
+      color: p.color || '',
+      stock: p.stock ?? '',
+      precio_venta: p.precio_venta ?? '',
+      imagen_url: p.imagen_url || '',
+      descripcion: p.descripcion || '',
+      visible_tienda: p.visible_tienda !== false,
+    });
+    setRecetaInsumos(Array.isArray(p.insumos_receta) ? p.insumos_receta : []);
+
+    const mapaHoras = {};
+    if (Array.isArray(p.mano_obra_receta)) {
+      p.mano_obra_receta.forEach((m) => {
+        if (m.id) mapaHoras[m.id] = m.horas ?? '';
+      });
+    }
+    setHorasMO(mapaHoras);
+    setMostrarForm(true);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
   const subirFotoProducto = async (e) => {
     const file = e.target.files?.[0];
@@ -96,7 +134,7 @@ export default function InventarioView({ productos, categorias, insumos, recarga
     setRecetaInsumos(recetaInsumos.filter((_, i) => i !== idx));
   };
 
-  const costoMateriales = recetaInsumos.reduce((acc, it) => acc + it.subtotal, 0);
+  const costoMateriales = recetaInsumos.reduce((acc, it) => acc + (Number(it.subtotal) || 0), 0);
   const recetaMO = PROCESOS_COSTURA.map((p) => {
     const h = parseFloat(horasMO[p.id]) || 0;
     return {
@@ -114,40 +152,37 @@ export default function InventarioView({ productos, categorias, insumos, recarga
 
   const guardar = async (e) => {
     e.preventDefault();
-    const id = `PRD-${Math.floor(1000 + Math.random() * 9000)}`;
-    const { error } = await supabase.from('productos_venta').insert([
-      {
-        id,
-        nombre: form.nombre.trim(),
-        categoria: form.categoria.trim() || null,
-        talla: form.talla.trim() || null,
-        color: form.color.trim() || null,
-        stock: Number(form.stock) || 0,
-        costo_materiales: costoMateriales,
-        costo_mano_obra: costoManoObra,
-        precio_venta: precioVentaNum,
-        imagen_url: form.imagen_url.trim() || null,
-        descripcion: form.descripcion.trim() || null,
-        visible_tienda: form.visible_tienda,
-        insumos_receta: recetaInsumos,
-        mano_obra_receta: recetaMO,
-      },
-    ]);
+    const datos = {
+      nombre: form.nombre.trim(),
+      categoria: form.categoria.trim() || null,
+      talla: form.talla.trim() || null,
+      color: form.color.trim() || null,
+      stock: Number(form.stock) || 0,
+      costo_materiales: costoMateriales,
+      costo_mano_obra: costoManoObra,
+      precio_venta: precioVentaNum,
+      imagen_url: form.imagen_url.trim() || null,
+      descripcion: form.descripcion.trim() || null,
+      visible_tienda: form.visible_tienda,
+      insumos_receta: recetaInsumos,
+      mano_obra_receta: recetaMO,
+    };
+
+    let error;
+    if (editandoId) {
+      const res = await supabase
+        .from('productos_venta')
+        .update(datos)
+        .eq('id', editandoId);
+      error = res.error;
+    } else {
+      const id = `PRD-${Math.floor(1000 + Math.random() * 9000)}`;
+      const res = await supabase.from('productos_venta').insert([{ id, ...datos }]);
+      error = res.error;
+    }
+
     if (!error) {
-      setForm({
-        nombre: '',
-        categoria: '',
-        talla: '',
-        color: '',
-        stock: '',
-        precio_venta: '',
-        imagen_url: '',
-        descripcion: '',
-        visible_tienda: true,
-      });
-      setRecetaInsumos([]);
-      setHorasMO({});
-      setMostrarForm(false);
+      limpiarFormulario();
       recargar();
     } else {
       alert('Error al guardar: ' + error.message);
@@ -170,7 +205,17 @@ export default function InventarioView({ productos, categorias, insumos, recarga
           </p>
         </div>
         <button
-          onClick={() => setMostrarForm(!mostrarForm)}
+          onClick={() => {
+            if (mostrarForm) {
+              limpiarFormulario();
+            } else {
+              setEditandoId(null);
+              setForm(formVacio);
+              setRecetaInsumos([]);
+              setHorasMO({});
+              setMostrarForm(true);
+            }
+          }}
           className="bg-stone-900 hover:bg-stone-800 text-white rounded-xl px-4 py-2 text-sm font-medium flex items-center gap-1.5"
         >
           {mostrarForm ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
@@ -217,6 +262,21 @@ export default function InventarioView({ productos, categorias, insumos, recarga
           onSubmit={guardar}
           className="bg-white p-5 rounded-2xl border-2 border-stone-200 space-y-5 shadow-sm"
         >
+          <div className="flex items-center justify-between border-b border-stone-100 pb-2">
+            <h3 className="font-serif font-bold text-lg text-stone-900">
+              {editandoId ? `Editando producto (${editandoId})` : 'Nuevo producto'}
+            </h3>
+            {editandoId && (
+              <button
+                type="button"
+                onClick={limpiarFormulario}
+                className="text-xs text-stone-500 hover:text-stone-900 underline"
+              >
+                Cancelar edición
+              </button>
+            )}
+          </div>
+
           <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
             <input
               required
@@ -236,6 +296,7 @@ export default function InventarioView({ productos, categorias, insumos, recarga
                   {c.nombre}
                 </option>
               ))}
+              {form.categoria === 'Servicio' && <option value="Servicio">Servicio</option>}
             </select>
             <input
               placeholder="Talla (opcional)"
@@ -371,7 +432,9 @@ export default function InventarioView({ productos, categorias, insumos, recarga
                         <td className="p-2">
                           {it.cantidad} {it.unidad}
                         </td>
-                        <td className="p-2 text-right">C$ {it.subtotal.toFixed(2)}</td>
+                        <td className="p-2 text-right">
+                          C$ {Number(it.subtotal || 0).toFixed(2)}
+                        </td>
                         <td className="p-2 text-right">
                           <button
                             type="button"
@@ -434,7 +497,7 @@ export default function InventarioView({ productos, categorias, insumos, recarga
           </div>
 
           <button className="w-full bg-emerald-700 hover:bg-emerald-600 text-white rounded-xl px-4 py-2.5 text-sm font-semibold">
-            Guardar producto
+            {editandoId ? 'Actualizar producto' : 'Guardar producto'}
           </button>
         </form>
       )}
@@ -459,7 +522,7 @@ export default function InventarioView({ productos, categorias, insumos, recarga
                 </span>
               </div>
               <p className="text-xs text-stone-500 mt-0.5">
-                {[p.categoria, p.talla && `Talla ${p.talla}`, p.color].filter(Boolean).join(' · ')}
+                  {[p.categoria, p.talla && `Talla ${p.talla}`, p.color].filter(Boolean).join(' · ')}
               </p>
               <div className="mt-3 pt-2 border-t border-stone-100 space-y-1 text-xs">
                 <div className="flex justify-between">
@@ -487,32 +550,37 @@ export default function InventarioView({ productos, categorias, insumos, recarga
               >
                 <Eye className="w-3.5 h-3.5" /> Ver receta
               </button>
-              <button
-                onClick={() => eliminar(p.id)}
-                className="text-stone-400 hover:text-red-600 p-1"
-              >
-                <Trash2 className="w-4 h-4" />
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => iniciarEdicion(p)}
+                  className="text-xs font-semibold text-stone-700 hover:text-stone-900 flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-stone-100"
+                  title="Editar producto"
+                >
+                  <Pencil className="w-3.5 h-3.5" /> Editar
+                </button>
+                <button
+                  onClick={() => eliminar(p.id)}
+                  className="text-stone-400 hover:text-red-600 p-1"
+                  title="Eliminar producto"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </div>
             </div>
           </div>
         ))}
       </div>
 
+      {/* Modal Ver Receta */}
       {verProducto && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto p-6 space-y-4">
-            <div className="flex items-start justify-between border-b border-stone-200 pb-3">
+          <div className="bg-white rounded-2xl w-full max-w-lg max-h-[85vh] overflow-y-auto p-5 space-y-4 shadow-xl">
+            <div className="flex items-start justify-between border-b border-stone-200 pb-2">
               <div>
-                <h3 className="text-xl font-serif font-bold">{verProducto.nombre}</h3>
-                <p className="text-xs text-stone-500">
-                  {[
-                    verProducto.categoria,
-                    verProducto.talla && `Talla ${verProducto.talla}`,
-                    verProducto.color,
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')}
-                </p>
+                <h3 className="font-serif font-bold text-lg text-stone-900">
+                  {verProducto.nombre}
+                </h3>
+                <p className="text-xs text-stone-500">{verProducto.id}</p>
               </div>
               <button
                 onClick={() => setVerProducto(null)}
@@ -522,61 +590,43 @@ export default function InventarioView({ productos, categorias, insumos, recarga
               </button>
             </div>
 
-            <div>
-              <h4 className="text-xs font-bold uppercase text-stone-500 mb-2">
-                Insumos necesarios
-              </h4>
-              {Array.isArray(verProducto.insumos_receta) &&
-              verProducto.insumos_receta.length > 0 ? (
-                <table className="w-full text-xs text-left border border-stone-200">
-                  <thead className="bg-stone-50">
-                    <tr>
-                      <th className="p-2">Insumo</th>
-                      <th className="p-2">Cantidad</th>
-                      <th className="p-2 text-right">Subtotal</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-stone-100">
-                    {verProducto.insumos_receta.map((it, i) => (
-                      <tr key={i}>
-                        <td className="p-2 font-medium">{it.nombre}</td>
-                        <td className="p-2">
-                          {it.cantidad} {it.unidad}
-                        </td>
-                        <td className="p-2 text-right">C$ {Number(it.subtotal || 0).toFixed(2)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+            <div className="space-y-2">
+              <p className="text-xs font-bold uppercase text-stone-500">Insumos</p>
+              {Array.isArray(verProducto.insumos_receta) && verProducto.insumos_receta.length > 0 ? (
+                <ul className="text-xs space-y-1">
+                  {verProducto.insumos_receta.map((it, i) => (
+                    <li key={i} className="flex justify-between border-b border-stone-100 pb-1">
+                      <span>
+                        {it.nombre} ({it.cantidad} {it.unidad})
+                      </span>
+                      <span className="font-semibold">
+                        C$ {Number(it.subtotal || 0).toFixed(2)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
               ) : (
-                <p className="text-xs text-stone-500">Sin insumos detallados.</p>
+                <p className="text-xs text-stone-400">Sin insumos registrados.</p>
               )}
             </div>
 
-            <div>
-              <h4 className="text-xs font-bold uppercase text-stone-500 mb-2">Mano de obra</h4>
-              {Array.isArray(verProducto.mano_obra_receta) &&
-              verProducto.mano_obra_receta.length > 0 ? (
-                <table className="w-full text-xs text-left border border-stone-200">
-                  <thead className="bg-stone-50">
-                    <tr>
-                      <th className="p-2">Etapa</th>
-                      <th className="p-2 text-center">Horas</th>
-                      <th className="p-2 text-right">Subtotal</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-stone-100">
-                    {verProducto.mano_obra_receta.map((m, i) => (
-                      <tr key={i}>
-                        <td className="p-2 font-medium">{m.proceso}</td>
-                        <td className="p-2 text-center">{m.horas}</td>
-                        <td className="p-2 text-right">C$ {Number(m.subtotal || 0).toFixed(2)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+            <div className="space-y-2">
+              <p className="text-xs font-bold uppercase text-stone-500">Mano de obra</p>
+              {Array.isArray(verProducto.mano_obra_receta) && verProducto.mano_obra_receta.length > 0 ? (
+                <ul className="text-xs space-y-1">
+                  {verProducto.mano_obra_receta.map((m, i) => (
+                    <li key={i} className="flex justify-between border-b border-stone-100 pb-1">
+                      <span>
+                        {m.proceso} ({m.horas} hrs)
+                      </span>
+                      <span className="font-semibold">
+                        C$ {Number(m.subtotal || 0).toFixed(2)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
               ) : (
-                <p className="text-xs text-stone-500">Sin horas detalladas.</p>
+                <p className="text-xs text-stone-400">Sin mano de obra registrada.</p>
               )}
             </div>
           </div>
