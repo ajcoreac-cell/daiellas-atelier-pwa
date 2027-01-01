@@ -147,6 +147,8 @@ export default function InventarioView({ productos, categorias, insumos, recarga
   }).filter((m) => m.horas > 0);
   const costoManoObra = recetaMO.reduce((acc, m) => acc + m.subtotal, 0);
   const costoElaboracion = costoMateriales + costoManoObra;
+  const margenMOSugerido = costoManoObra * 0.5;
+  const precioSugerido = costoMateriales + costoManoObra + margenMOSugerido;
   const precioVentaNum = parseFloat(form.precio_venta) || 0;
   const gananciaEst = precioVentaNum - costoElaboracion;
 
@@ -475,24 +477,49 @@ export default function InventarioView({ productos, categorias, insumos, recarga
             </div>
           </div>
 
-          <div className="bg-stone-50 border-l-4 border-stone-900 p-4 rounded-xl grid grid-cols-2 md:grid-cols-4 gap-3 text-sm">
-            <div>
-              <p className="text-xs text-stone-500">Materiales</p>
-              <p className="font-bold">C$ {costoMateriales.toFixed(2)}</p>
+          <div className="bg-stone-50 border-l-4 border-stone-900 p-4 rounded-xl space-y-3 text-sm">
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+              <div>
+                <p className="text-xs text-stone-500">Materiales</p>
+                <p className="font-bold">C$ {costoMateriales.toFixed(2)}</p>
+              </div>
+              <div>
+                <p className="text-xs text-stone-500">Mano de obra</p>
+                <p className="font-bold">C$ {costoManoObra.toFixed(2)}</p>
+              </div>
+              <div>
+                <p className="text-xs text-stone-500">Costo elaboración</p>
+                <p className="font-bold text-stone-900">C$ {costoElaboracion.toFixed(2)}</p>
+              </div>
+              <div>
+                <p className="text-xs text-stone-500">Ganancia estimada</p>
+                <p className={`font-bold ${gananciaEst >= 0 ? 'text-emerald-700' : 'text-red-600'}`}>
+                  C$ {gananciaEst.toFixed(2)}
+                </p>
+              </div>
             </div>
-            <div>
-              <p className="text-xs text-stone-500">Mano de obra</p>
-              <p className="font-bold">C$ {costoManoObra.toFixed(2)}</p>
-            </div>
-            <div>
-              <p className="text-xs text-stone-500">Costo elaboración</p>
-              <p className="font-bold text-stone-900">C$ {costoElaboracion.toFixed(2)}</p>
-            </div>
-            <div>
-              <p className="text-xs text-stone-500">Ganancia estimada</p>
-              <p className={`font-bold ${gananciaEst >= 0 ? 'text-emerald-700' : 'text-red-600'}`}>
-                C$ {gananciaEst.toFixed(2)}
-              </p>
+
+            <div className="pt-2 border-t border-stone-200 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="text-xs text-stone-500">
+                  Precio sugerido (+50% sobre mano de obra)
+                </p>
+                <p className="text-base font-bold text-[#9A7B56]">
+                  C$ {precioSugerido.toFixed(2)}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  setForm((prev) => ({
+                    ...prev,
+                    precio_venta: precioSugerido.toFixed(2),
+                  }))
+                }
+                className="px-3 py-1.5 rounded-lg bg-stone-900 hover:bg-stone-800 text-white text-xs font-semibold"
+              >
+                Usar precio sugerido
+              </button>
             </div>
           </div>
 
@@ -522,7 +549,7 @@ export default function InventarioView({ productos, categorias, insumos, recarga
                 </span>
               </div>
               <p className="text-xs text-stone-500 mt-0.5">
-                  {[p.categoria, p.talla && `Talla ${p.talla}`, p.color].filter(Boolean).join(' · ')}
+                {[p.categoria, p.talla && `Talla ${p.talla}`, p.color].filter(Boolean).join(' · ')}
               </p>
               <div className="mt-3 pt-2 border-t border-stone-100 space-y-1 text-xs">
                 <div className="flex justify-between">
