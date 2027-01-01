@@ -654,7 +654,7 @@ export default function CotizarView({ clientes, insumos, recargar }) {
                 <input
                   type="number"
                   min="0"
-                  step="0.25"
+                  step="0.01"
                   placeholder="Horas"
                   value={horasMO[p.id] ?? ''}
                   onChange={(e) => setHorasMO({ ...horasMO, [p.id]: e.target.value })}
