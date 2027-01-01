@@ -401,7 +401,7 @@ export default function InventarioView({ productos, categorias, insumos, recarga
                   <input
                     type="number"
                     min="0"
-                    step="0.25"
+                    step="0.01"
                     placeholder="Horas"
                     value={horasMO[p.id] ?? ''}
                     onChange={(e) => setHorasMO({ ...horasMO, [p.id]: e.target.value })}
